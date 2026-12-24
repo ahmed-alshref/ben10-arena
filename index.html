@@ -513,7 +513,7 @@ function imgReady(url){ const im = IMGS[url]; return !!(im && im.complete && im.
 function preloadSheets(meta, actions){ actions.forEach(a => { if (meta[a]) imgFor(meta[a].url); }); }
 function loadFighterSheets(id){
   if (id === 'ben') preloadSheets(SPR_META, ['light','heavy','block','hit','jump','ko']);
-  if (id === 'swampfire') preloadSheets(SF_META, ['light','heavy']);
+  if (id === 'swampfire') preloadSheets(SF_META, ['light','heavy','block','hit','jump','ko']);
   if (id === 'heatblast') preloadSheets(HB_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
 }
 const SPR = {get ready(){ return imgReady(SPR_META.idle.url); }};
@@ -577,21 +577,33 @@ reg({
   }
 });
 
-/* ---- painted fighter: SWAMPFIRE (idle/walk/light/heavy) ---- */
+/* ---- painted fighter: SWAMPFIRE (all 8 actions) ---- */
 const SF_META = {
   idle:{frames:14,fw:156,fh:450,body_h:384,anchor:67,url:'sf_idle.png'},
   walk:{frames:16,fw:177,fh:431,body_h:384,anchor:93,url:'sf_walk.png'},
   light:{frames:16,fw:172,fh:403,body_h:384,anchor:67,url:'sf_light.png'},
-  heavy:{frames:16,fw:192,fh:385,body_h:384,anchor:109,url:'sf_heavy.png'}
+  heavy:{frames:16,fw:192,fh:385,body_h:384,anchor:109,url:'sf_heavy.png'},
+  block:{frames:16,fw:182,fh:429,body_h:384,anchor:84,url:'sf_block.png'},
+  hit:{frames:14,fw:204,fh:421,body_h:384,anchor:97,url:'sf_hit.png'},
+  jump:{frames:16,fw:190,fh:353,body_h:384,anchor:90,url:'sf_jump.png'},
+  ko:{frames:14,fw:213,fh:434,body_h:384,anchor:113,url:'sf_ko.png'}
 };
 const SFH = {get ready(){ return imgReady(SF_META.idle.url); }};
 function sfPose(p){
   const st = p.st, t = p.stTime || 0, m = p.move;
   const N = (k) => SF_META[k].frames;
-  if (st === 'ko') return ['idle', 0];
-  if (st === 'hit') return ['idle', Math.min(N('idle') - 1, 1 + Math.floor(t / 3))];
-  if (st === 'block' || st === 'crouch') return ['idle', 0];
-  if (st === 'jump') return ['idle', Math.min(2, Math.floor((p.anim || 0) / 8))];
+  if (st === 'ko') return ['ko', Math.min(N('ko') - 1, Math.floor((p.koT || t) / 7))];
+  if (st === 'hit') return ['hit', Math.min(N('hit') - 1, Math.floor(t / 2))];
+  if (st === 'block') return ['block', Math.min(N('block') - 1, Math.floor(t / 3))];
+  if (st === 'crouch') return ['block', 0];
+  if (st === 'jump'){
+    const v = p.vy || 0;
+    if (v < -6) return ['jump', 2];
+    if (v < -2) return ['jump', 5];
+    if (v < 2) return ['jump', 8];
+    if (v < 6) return ['jump', 11];
+    return ['jump', 13];
+  }
   if (st === 'attack'){
     const su = Math.max(1, (m && m.startup) || 4), ac = Math.max(1, (m && m.active) || 4),
           rc = Math.max(1, (m && m.recovery) || 9);
@@ -614,7 +626,7 @@ function sfPose(p){
     if (!SFH.ready) return;
     let [act, fi] = sfPose(p), m = SF_META[act];
     if (!m) return;
-    if (!imgReady(m.url)) { m = SF_META.idle; }
+    if (!imgReady(m.url)) m = SF_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
     const H = 112;                     // taller than BEN's 96 units
