@@ -514,6 +514,7 @@ function preloadSheets(meta, actions){ actions.forEach(a => { if (meta[a]) imgFo
 function loadFighterSheets(id){
   if (id === 'ben') preloadSheets(SPR_META, ['light','heavy','block','hit','jump','ko']);
   if (id === 'swampfire') preloadSheets(SF_META, ['light','heavy']);
+  if (id === 'heatblast') preloadSheets(HB_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
 }
 const SPR = {get ready(){ return imgReady(SPR_META.idle.url); }};
 function loadSprites(done){
@@ -624,7 +625,66 @@ function sfPose(p){
 })();
 
 /* roster: only fighters with painted frames may be picked */
-const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire');
+const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire' || c.id === 'heatblast');
+
+/* ---- painted fighter: HEATBLAST (all 8 actions) ---- */
+const HB_META = {
+  idle:{frames:14,fw:161,fh:420,body_h:384,anchor:73,url:'hb_idle.png'},
+  walk:{frames:16,fw:177,fh:386,body_h:384,anchor:90,url:'hb_walk.png'},
+  light:{frames:16,fw:203,fh:352,body_h:384,anchor:81,url:'hb_light.png'},
+  heavy:{frames:15,fw:233,fh:461,body_h:384,anchor:109,url:'hb_heavy.png'},
+  block:{frames:16,fw:149,fh:352,body_h:384,anchor:66,url:'hb_block.png'},
+  hit:{frames:15,fw:191,fh:359,body_h:384,anchor:75,url:'hb_hit.png'},
+  jump:{frames:15,fw:199,fh:374,body_h:384,anchor:92,url:'hb_jump.png'},
+  ko:{frames:15,fw:253,fh:321,body_h:384,anchor:146,url:'hb_ko.png'}
+};
+const HBH = {get ready(){ return imgReady(HB_META.idle.url); }};
+function hbPose(p){
+  const st = p.st, t = p.stTime || 0, m = p.move;
+  const N = (k) => HB_META[k].frames;
+  if (st === 'ko') return ['ko', Math.min(N('ko') - 1, Math.floor((p.koT || t) / 7))];
+  if (st === 'hit') return ['hit', Math.min(N('hit') - 1, Math.floor(t / 2))];
+  if (st === 'block') return ['block', Math.min(N('block') - 1, Math.floor(t / 3))];
+  if (st === 'crouch') return ['block', 0];
+  if (st === 'jump'){
+    const v = p.vy || 0;
+    if (v < -6) return ['jump', 2];
+    if (v < -2) return ['jump', 5];
+    if (v < 2) return ['jump', 8];
+    if (v < 6) return ['jump', 11];
+    return ['jump', 13];
+  }
+  if (st === 'attack'){
+    const su = Math.max(1, (m && m.startup) || 4), ac = Math.max(1, (m && m.active) || 4),
+          rc = Math.max(1, (m && m.recovery) || 9);
+    const act = (m && m.heavy) || (m && m.special) ? 'heavy' : 'light';
+    const last = N(act) - 1, wind = 5, hitEnd = 9;
+    let f;
+    if (t < su) f = Math.round(t / su * wind);
+    else if (t < su + ac) f = wind + 1 + Math.min(hitEnd - wind - 1, Math.floor((t - su) / ac * (hitEnd - wind)));
+    else f = hitEnd + 1 + Math.min(last - hitEnd - 1, Math.floor((t - su - ac) / rc * (last - hitEnd)));
+    return [act, Math.max(0, Math.min(last, f))];
+  }
+  if (st === 'walk') return ['walk', Math.floor((p.anim || 0) / 4) % N('walk')];
+  return ['idle', Math.floor((p.anim || 0) / 5) % N('idle')];
+}
+(function(){
+  const hb = CHARS.find(c => c.id === 'heatblast');
+  if (!hb) return;
+  hb.spriteKO = true;
+  hb.draw = function(c, p){
+    if (!HBH.ready) return;
+    let [act, fi] = hbPose(p), m = HB_META[act];
+    if (!m) return;
+    if (!imgReady(m.url)) m = HB_META.idle;
+    const im = imgFor(m.url);
+    if (!im) return;
+    const H = 106;                     // between BEN 96 and SWAMPFIRE 112
+    const sc = H / m.body_h;
+    const w = m.fw * sc, h = m.fh * sc;
+    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+  };
+})();
 
 /* ---------- combat engine ---------- */
 const H_STAND = 96, H_CROUCH = 62, HB_W = 34;
@@ -1135,7 +1195,7 @@ const nEls = [document.getElementById('n1'), document.getElementById('n2')];
 const pEls = [document.getElementById('p1p'), document.getElementById('p2p')];
 const porEls = [document.getElementById('por1'), document.getElementById('por2')];
 const porBoxes = [document.getElementById('porb1'), document.getElementById('porb2')];
-const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png' };
+const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png' };
 const clockEl = document.getElementById('clock');
 function syncHUD(){
   if (!F1 || !F2) return;
