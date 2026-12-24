@@ -140,7 +140,7 @@ const touchEl = document.getElementById('touch');
 const VIEW = {vx:0, vy:0, vw:640, vh:360, dpr:1, portrait:false};
 function layout(){
   const w = window.innerWidth, h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const portrait = h > w;
   VIEW.portrait = portrait; VIEW.dpr = dpr;
   VIEW.vx = 0; VIEW.vy = 0; VIEW.vw = w;
@@ -172,6 +172,7 @@ window.addEventListener('load', () => { updRot(); setInterval(updRot, 500); });
 
 /* ---------- input ---------- */
 const K = {};
+const TAP = new Set();   // presses not yet seen by the game loop (quick taps, hit-stop)
 const KEYMAP = {
   p1:{ left:['a'], right:['d'], up:['w'], down:['s'], light:['f'], heavy:['g'], block:['h'],
        s1:['z'], s2:['x'], s3:['c'] },
@@ -179,39 +180,58 @@ const KEYMAP = {
        light:['j'], heavy:['k'], block:['l'], s1:['u'], s2:['i'], s3:['o'] }
 };
 function keyDown(k){ return !!K[k]; }
-function held(side, act){ const m = KEYMAP[side][act]; for (const k of m) if (K[k]) return true; return false; }
+function held(side, act){ const m = KEYMAP[side][act]; for (const k of m) if (K[k] || TAP.has(k)) return true; return false; }
 // virtual (touch) state for player one
 const T = { left:false,right:false,up:false,down:false,light:false,heavy:false,block:false,s1:false,s2:false,s3:false };
 function press(side, act){
-  if (side === 'p1') return held('p1', act) || T[act];
+  if (side === 'p1') return held('p1', act) || T[act] || TAP.has('t:' + act);
   return held('p2', act);
 }
 window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   K[k] = true;
+  if (!e.repeat) TAP.add(k);
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
   audioUnlock();
 }, {passive:false});
 window.addEventListener('keyup', e => { K[e.key.toLowerCase()] = false; });
-window.addEventListener('blur', () => { for (const k in K) K[k] = false; });
-function bindTouch(id, act){
-  const el = document.getElementById(id);
-  const on = ev => { ev.preventDefault(); T[act] = true; el.classList.add('dn'); audioUnlock(); };
-  const off = ev => { ev.preventDefault(); T[act] = false; el.classList.remove('dn'); };
-  el.addEventListener('touchstart', on, {passive:false});
-  el.addEventListener('touchend', off, {passive:false});
-  el.addEventListener('touchcancel', off, {passive:false});
-  el.addEventListener('mousedown', on);
-  el.addEventListener('mouseup', off);
-  el.addEventListener('mouseleave', off);
+const BTNS = { dL:'left', dR:'right', dU:'up', dD:'down', bLt:'light', bHv:'heavy', bBk:'block', bS1:'s1', bS2:'s2', bS3:'s3' };
+function setBtn(id, on){
+  const act = BTNS[id];
+  if (on && !T[act]) TAP.add('t:' + act);
+  T[act] = on;
+  document.getElementById(id).classList.toggle('dn', on);
 }
-['left|dL','right|dR','up|dU','down|dD','light|bLt','heavy|bHv','block|bBk','s1|bS1','s2|bS2','s3|bS3']
-  .forEach(s => { const [a,id] = s.split('|'); bindTouch(id, a); });
+function syncTouches(ev){
+  ev.preventDefault();
+  const down = new Set();
+  for (const t of ev.touches){
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    const btn = el && el.closest('.tb');
+    if (btn) down.add(btn.id);
+  }
+  for (const id in BTNS) setBtn(id, down.has(id));
+  audioUnlock();
+}
+['touchstart','touchmove','touchend','touchcancel'].forEach(n => touchEl.addEventListener(n, syncTouches, {passive:false}));
+for (const id in BTNS){
+  const el = document.getElementById(id);
+  el.addEventListener('mousedown', () => { setBtn(id, true); audioUnlock(); });
+  el.addEventListener('mouseup', () => setBtn(id, false));
+  el.addEventListener('mouseleave', () => setBtn(id, false));
+}
+function clearInput(){
+  for (const k in K) K[k] = false;
+  for (const id in BTNS) setBtn(id, false);
+  TAP.clear();
+}
+window.addEventListener('blur', clearInput);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
 
 /* ---------- tiny sfx ---------- */
 let AC = null;
 function audioUnlock(){
-  if (AC) return;
+  if (AC){ if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { AC = null; }
 }
 function sfx(type){
@@ -498,6 +518,21 @@ reg({
   ]
 });
 
+/* Each sheet was saved at its own scale: REF = standing height (source px) per action,
+   in the order idle, walk, light, heavy, block, hit, jump, ko. GAP = empty rows under the feet. */
+const REF = {
+  ben:[385,376,343,303,400,374,335,307], swampfire:[440,422,410,345,427,412,330,423],
+  heatblast:[406,385,350,400,360,350,360,315], fourarms:[365,405,375,360,370,371,320,312],
+  xlr8:[353,355,352,355,355,355,340,345], diamondhead:[366,355,368,345,378,366,345,363]
+};
+const GAP = {"ben":{"jump":[0,0,0,0,0,0,37,103,156,306,263,200,101,9,0,0],"ko":[4,4,4,8,4,10,9,9,44,49,2,0,0,0]},"swampfire":{"jump":[114,114,111,110,111,84,41,13,0,0,0,0,0,0,0,0],"ko":[7,7,7,6,9,7,15,2,0,0,0,0,0,0]},"heatblast":{"jump":[99,118,115,116,105,71,35,4,0,0,0,0,0,0,0],"ko":[5,7,6,5,8,8,10,4,1,4,0,0,0,0,0]},"fourarms":{"jump":[133,134,128,130,92,43,25,4,0,0,0,0,0,0,0],"ko":[4,4,4,4,5,7,5,5,0,0,0,0,0,0]},"xlr8":{"jump":[0,0,0,88,149,154,147,47,37,13,0,0,0,0],"ko":[6,4,4,4,4,6,4,4,3,3,0]},"diamondhead":{"jump":[2,0,4,62,75,78,78,56,10,0,0,0,5,2],"ko":[8,8,7,4,5,4,4,4,3,0,0,0,1]}};
+const JUMPF = { ben:[1,12,13], swampfire:[7,9,11], heatblast:[7,9,11], fourarms:[8,10,12], xlr8:[7,9,8], diamondhead:[8,9,10] };
+function drawSheet(c, id, act, fi, m, im){
+  if (act === 'jump' && fi >= 0) fi = JUMPF[id][c.vyNow < -3 ? 0 : c.vyNow < 3 ? 1 : 2];
+  const sc = HGT[id] / REF[id][ACTIONS.indexOf(act)];
+  const gap = (GAP[id][act] && GAP[id][act][fi]) || 0;
+  c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -(m.fh - gap) * sc, m.fw * sc, m.fh * sc);
+}
 const SPR_META = {
   idle:{frames:16,fw:151,fh:400,body_h:384,anchor:68,url:'ben_idle.png'},
   walk:{frames:16,fw:183,fh:386,body_h:384,anchor:94,url:'ben_walk.png'},
@@ -512,18 +547,36 @@ const IMGS = {};
 function imgFor(url){ let im = IMGS[url]; if (!im){ im = new Image(); im.src = url; IMGS[url] = im; } return im; }
 function imgReady(url){ const im = IMGS[url]; return !!(im && im.complete && im.naturalWidth > 0); }
 function preloadSheets(meta, actions){ actions.forEach(a => { if (meta[a]) imgFor(meta[a].url); }); }
-function loadFighterSheets(id){
-  if (id === 'ben') preloadSheets(SPR_META, ['light','heavy','block','hit','jump','ko']);
-  if (id === 'swampfire') preloadSheets(SF_META, ['light','heavy','block','hit','jump','ko']);
-  if (id === 'heatblast') preloadSheets(HB_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
-  if (id === 'fourarms') preloadSheets(FA_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
-  if (id === 'xlr8') preloadSheets(XL_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
-  if (id === 'diamondhead') preloadSheets(DH_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
+const ACTIONS = ['idle','walk','light','heavy','block','hit','jump','ko'];
+function sheetMeta(id){
+  return {ben:SPR_META, swampfire:SF_META, heatblast:HB_META, fourarms:FA_META, xlr8:XL_META, diamondhead:DH_META}[id];
+}
+function loadFighterSheets(id){ const m = sheetMeta(id); if (m) preloadSheets(m, ACTIONS); }
+function whenLoaded(ids, done){
+  ids.forEach(loadFighterSheets);
+  const urls = ids.flatMap(id => ACTIONS.map(a => sheetMeta(id)[a].url));
+  const check = () => {
+    const ok = urls.filter(imgReady).length;
+    const bad = urls.filter(u => IMGS[u].complete && !imgReady(u));
+    if (ok === urls.length){ Promise.all(urls.map(u => IMGS[u].decode ? IMGS[u].decode().catch(() => {}) : 0)).then(done); return; }
+    menuEl.classList.remove('hide');
+    if (ok + bad.length === urls.length){
+      menuEl.innerHTML = '<p class="sub">Loading failed. Check your connection.</p><button class="btn" id="retry">RETRY</button>';
+      document.getElementById('retry').onclick = () => { bad.forEach(u => delete IMGS[u]); whenLoaded(ids, done); };
+      return;
+    }
+    menuEl.innerHTML = '<h1>LOADING ' + Math.floor(ok / urls.length * 100) + '%</h1>';
+    setTimeout(check, 150);
+  };
+  check();
 }
 const SPR = {get ready(){ return imgReady(SPR_META.idle.url); }};
 function loadSprites(done){
-  preloadSheets(SPR_META, ['idle']);
-  preloadSheets(SF_META, ['idle']);
+  ROSTER.forEach(ch => {
+    preloadSheets(sheetMeta(ch.id), ['idle']);
+    const im = imgFor(sheetMeta(ch.id).idle.url);
+    if (!imgReady(sheetMeta(ch.id).idle.url)) im.addEventListener('load', () => done && done());
+  });
   done && done();
 }
 // which action + frame this fighter is showing
@@ -574,10 +627,8 @@ reg({
     if (!imgReady(m.url)) m = meta.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 96;                        // every action drawn at the same 96-unit body height
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'ben', act, fi, m, im);
   }
 });
 
@@ -633,10 +684,8 @@ function sfPose(p){
     if (!imgReady(m.url)) m = SF_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 112;                     // taller than BEN's 96 units
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'swampfire', act, fi, m, im);
   };
 })();
 
@@ -695,10 +744,8 @@ function hbPose(p){
     if (!imgReady(m.url)) m = HB_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 106;                     // between BEN 96 and SWAMPFIRE 112
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'heatblast', act, fi, m, im);
   };
 })();
 
@@ -754,10 +801,8 @@ function faPose(p){
     if (!imgReady(m.url)) m = FA_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 112;                    // heavy bruiser, a touch taller than Heatblast
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'fourarms', act, fi, m, im);
   };
 })();
 
@@ -813,10 +858,8 @@ function xlPose(p){
     if (!imgReady(m.url)) m = XL_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 100;                    // lean speedster, slightly shorter than BEN
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'xlr8', act, fi, m, im);
   };
 })();
 
@@ -872,10 +915,8 @@ function dhPose(p){
     if (!imgReady(m.url)) m = DH_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 110;                    // tall crystal bruiser
-    const sc = H / m.body_h;
-    const w = m.fw * sc, h = m.fh * sc;
-    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+    c.vyNow = p.vy || 0;
+    drawSheet(c, 'diamondhead', act, fi, m, im);
   };
 })();
 
@@ -898,7 +939,7 @@ class Fighter {
     this.reset(side === 'p1' ? 180 : 460, side === 'p1' ? 1 : -1);
   }
   reset(x, face){
-    this.x = x; this.y = GROUND; this.vx = 0; this.vy = 0; this.face = face;
+    this.x = x; this.y = GROUND; this.px = x; this.py = GROUND; this.vx = 0; this.vy = 0; this.face = face;
     this.hp = this.hpMax; this.meter = 0; this.state = 'idle'; this.st = 0;
     this.crouch = 0; this.blocking = false; this.hitstun = 0; this.juggle = 0;
     this.onGround = true; this.move = null; this.hitDone = false; this.airAtk = false;
@@ -934,7 +975,7 @@ class Fighter {
     this.hp = Math.max(0, this.hp - dmg);
     this.hitstun = atk.hitstun || 12;
     this.state = 'hit'; this.st = 0; this.flash = 8;
-    this.move = null;
+    this.move = null; this.blocking = false;
     const kb = (atk.kb || 3) * (1 / (this.ch.weight || 1)) * dir;
     this.vx = kb;
     if (!this.onGround){ this.juggle++; if (atk.launch) this.vy = Math.min(this.vy, atk.launch * .8); }
@@ -950,14 +991,15 @@ class Fighter {
   }
 
   tryAttack(kind){
-    if (!this.canAct() && !(this.state === 'jump' && !this.airAtk)) return;
-    if (this.state === 'jump'){
+    if (!this.canAct()) return;
+    if (!this.onGround){
       if (this.airAtk) return;
       this.airAtk = true;
       this.move = kind === 'heavy' ? AIR_HEAVY : AIR_LIGHT;
     } else {
       this.move = kind === 'heavy' ? HEAVY : LIGHT;
     }
+    this.blocking = false;
     this.state = 'attack'; this.st = 0; this.hitDone = false; this.spawned = false;
     this.anim = 0;
   }
@@ -1007,11 +1049,11 @@ class Fighter {
       if (m){
         const total = m.startup + m.active + m.recovery;
         if (m.special && m.sp.kind === 'dash' && this.st <= m.startup + m.active){
-          this.vx = this.face * m.sp.spd * .6;
+          this.vx = this.face * (m.sp.spd || 9.5) * .6;
         }
-        if (this.st >= total){ this.state = 'idle'; this.st = 0; this.move = null; this.spawned = false; }
+        if (this.st >= total){ this.state = this.onGround ? 'idle' : 'jump'; this.st = 0; this.move = null; this.spawned = false; }
       } else { this.state = 'idle'; this.st = 0; }
-    } else if (this.state === 'block'){ this.st++; if (this.st > 8){ this.state = 'idle'; this.st = 0; } }
+    } else if (this.state === 'block'){ this.st++; if (!this.blocking && this.st > 8){ this.state = 'idle'; this.st = 0; } }
     if (this.state === 'walk') this.legPhase += 0.34;
     else if (this.state === 'idle') this.legPhase += 0.09;
   }
@@ -1127,7 +1169,7 @@ function updShots(){
     if (s.kind === 'pillar' && s.life > 30) continue; // grows out of ground
     if (s.life <= 0 || s.x < -60 || s.x > VW + 60){ shots.splice(i,1); continue; }
     const foe = s.owner === F1 ? F2 : F1;
-    if (foe.state === 'ko' || foe.hp <= 0) continue;
+    if (s.hit || foe.state === 'ko' || foe.hp <= 0) continue;
     const hb = foe.hurt();
     let hit = false;
     if (s.kind === 'pillar'){
@@ -1143,7 +1185,7 @@ function updShots(){
         unblockable: !!s.stun, hitstun: s.stun ? 30 : 18}, s.owner, {});
       sparks(s.x, s.y - 20, s.big ? 18 : 8, s.col);
       if (!s.pierce && s.kind !== 'pillar'){ shots.splice(i,1); continue; }
-      if (s.kind === 'pillar'){ s.hit = true; s.dmg *= .2; }
+      s.hit = true;
     }
   }
 }
@@ -1234,6 +1276,7 @@ function startRound(){
   F1.reset(170, 1); F2.reset(470, -1);
   F1.prev = {}; F2.prev = {};
   shots.length = 0; aoes.length = 0; sparks_.length = 0;
+  TAP.clear(); hitstop = 0; shakeT = 0; shakeMag = 0;
   G.timer = 99 * 60; G.phase = 'intro'; G.introT = 0; G.koT = 0;
   G.banner = 'ROUND ' + G.round; G.bannerT = 70;
   hud.classList.add('on');
@@ -1241,12 +1284,14 @@ function startRound(){
 }
 function endRound(winnerIdx){
   G.phase = 'ko'; G.koT = 0;
+  shots.length = 0; aoes.length = 0;
   if (winnerIdx === 0){ F1.wins++; G.banner = 'K.O.'; }
   else if (winnerIdx === 1){ F2.wins++; G.banner = 'K.O.'; }
   else G.banner = 'DRAW';
   G.bannerT = 120;
   sfx('ko'); shake(14, 26);
   if (winnerIdx === 0){ F2.state = 'ko'; F2.st = 0; F2.koAt = performance.now(); } else if (winnerIdx === 1){ F1.state = 'ko'; F1.st = 0; F1.koAt = performance.now(); }
+  for (const f of [F1, F2]) if (f.hp <= 0){ f.state = 'ko'; f.st = 0; f.koAt = performance.now(); }
   syncHUD();
 }
 
@@ -1268,17 +1313,18 @@ function applyControl(f, foe, cur){
     if (just('s2')) f.trySpecial(1);
     if (just('s3')) f.trySpecial(2);
   }
-  if (f.canAct() && G.phase === 'fight'){
+  if ((f.canAct() || (f.state === 'block' && f.hitstun <= 0)) && G.phase === 'fight'){
     const back = foe.x > f.x ? -1 : 1;
-    if (cur.block){
-      f.blocking = true; f.state = 'block'; f.vx = 0; f.st = 0;
+    if (cur.block && f.onGround){
+      if (f.state !== 'block'){ f.state = 'block'; f.st = 0; }
+      f.blocking = true; f.vx = 0;
     } else {
       f.blocking = false;
       if (f.onGround){
         if (cur.down){ f.state = 'crouch'; f.vx = 0; }
         else if (cur.left){ f.state = 'walk'; f.vx = -f.ch.speed; }
         else if (cur.right){ f.state = 'walk'; f.vx = f.ch.speed; }
-        else if (f.state !== 'block'){ f.state = 'idle'; }
+        else { f.state = 'idle'; }
         if (just('up')){ f.vy = -f.ch.jump; f.onGround = false; f.state = 'jump'; }
       } else {
         if (cur.left) f.vx = Math.max(f.vx - .35, -f.ch.speed*1.1);
@@ -1341,6 +1387,22 @@ function aiControl(f, foe){
   if (cur.light || cur.heavy || cur.s1 || cur.s2 || cur.s3) f.ai.act = 'idle';
 }
 
+/* ---------- body collision ---------- */
+function separate(a, b){
+  if (a.state === 'ko' || b.state === 'ko' || Math.abs(a.y - b.y) > 50) return;
+  const over = Math.abs(b.x - a.x) - maxGap();
+  if (over > 0){
+    const d = b.x >= a.x ? 1 : -1;
+    a.x += d * over / 2; b.x -= d * over / 2;
+  }
+  const gap = HB_W - Math.abs(b.x - a.x);
+  if (gap <= 0) return;
+  const dir = b.x >= a.x ? 1 : -1;
+  a.x = clamp(a.x - dir * gap / 2, 34, VW - 34);
+  b.x = clamp(a.x + dir * HB_W, 34, VW - 34);
+  a.x = clamp(b.x - dir * HB_W, 34, VW - 34);
+}
+
 /* ---------- combat resolution ---------- */
 function resolveAttack(f, foe){
   const m = f.move;
@@ -1390,8 +1452,12 @@ const porEls = [document.getElementById('por1'), document.getElementById('por2')
 const porBoxes = [document.getElementById('porb1'), document.getElementById('porb2')];
 const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png', fourarms:'por_fourarms.png', xlr8:'por_xlr8.png', diamondhead:'por_diamondhead.png' };
 const clockEl = document.getElementById('clock');
+let hudKey = '';
 function syncHUD(){
   if (!F1 || !F2) return;
+  const key = [F1,F2].map(f => [f.ch.id, f.hp.toFixed(1), Math.round(f.meter), f.wins].join()).join() + Math.ceil(G.timer / 60);
+  if (key === hudKey) return;
+  hudKey = key;
   [F1,F2].forEach((f,i) => {
     hpEls[i].style.transform = 'scaleX(' + Math.max(0, f.hp / f.hpMax) + ')';
     mEls[i].style.width = clamp(f.meter,0,100) + '%';
@@ -1477,6 +1543,8 @@ function logic(){
     if (G.mode === 'ai'){ applyControl(F1, F2, readInput('p1')); aiControl(F2, F1); }
     else { applyControl(F1, F2, readInput('p1')); applyControl(F2, F1, readInput('p2')); }
     F1.update(F2); F2.update(F1);
+    separate(F1, F2);
+    TAP.clear();
     resolveAttack(F1, F2); resolveAttack(F2, F1);
     updShots(); updAoes();
     if (G.bannerT > 0) G.bannerT--;
@@ -1557,55 +1625,53 @@ function render(){
   ctx.restore();
 }
 
+let frameDt = 1/60;
+function snapshot(){
+  for (const o of [F1, F2, ...shots]) if (o){ o.px = o.x; o.py = o.y; }
+}
 function frame(ts){
   if (!lastT) lastT = ts;
   let dt = (ts - lastT) / 1000; lastT = ts;
-  if (dt > 0.25) dt = 0.25;
+  if (dt > 0.1) dt = 0.1;
+  if (Math.abs(dt - 1/60) < 0.0025) dt = 1/60;
+  frameDt = dt;
   acc += dt;
-  let guard = 0;
-  while (acc >= 1/60 && guard++ < 5){ logic(); acc -= 1/60; }
+  while (acc >= 1/60 - 0.0005){ snapshot(); logic(); acc -= 1/60; }
+  const alpha = clamp(acc * 60, 0, 1);
+  const moved = [];
+  for (const o of [F1, F2, ...shots]){
+    if (!o || o.px === undefined) continue;
+    moved.push([o, o.x, o.y]);
+    o.x = lerp(o.px, o.x, alpha); o.y = lerp(o.py, o.y, alpha);
+  }
   render();
+  for (const [o, x, y] of moved){ o.x = x; o.y = y; }
   rafId = requestAnimationFrame(frame);
 }
 
 /* ---------- camera ---------- */
 const CAM = {x:320, sc:1, ox:0, oy:0, init:false, visW:300};
 const HGT = {ben:96, heatblast:106, swampfire:112, fourarms:112, xlr8:100, diamondhead:110};
-function camVisW(){
-  const base = VIEW.portrait ? 200 : 296;
-  if (!F1 || !F2) return base;
-  const span = Math.abs(F1.x - F2.x) + (VIEW.portrait ? 118 : 158);
-  return Math.max(base, Math.min(640, span));
+function camScale(){   // constant for a given screen, so fighters never change size
+  const base = VIEW.portrait ? 340 : 460;
+  const room = (VIEW.vh * 0.87 - 10) * VIEW.dpr;
+  return Math.min(VIEW.vw * VIEW.dpr / base, room / (112 + 80));
 }
-function fighterTopH(f){
-  if (!f || !f.ch) return 0;
-  const H = HGT[f.ch.id];
-  return H || 112;
-}
+function maxGap(){ return Math.min(640, VIEW.vw * VIEW.dpr / camScale()) - 90; }
 function updateCamera(){
-  const visW = camVisW();
-  CAM.visW = visW;
-  let sc = (VIEW.vw / visW) * VIEW.dpr;
-  const lift = (F1 && F2) ? Math.max(0, GROUND - Math.min(F1.y, F2.y)) : 0;
-  let liftPx = Math.min(lift * 0.62, (VIEW.vh / sc) * 0.20);
-  // head-room clamp: at the closest zoom the tallest fighter, lifted by a jump,
-  // must still clear the top edge. Never let a head touch the frame.
-  const Hmax = Math.max(fighterTopH(F1), fighterTopH(F2), 112);
-  const margin = 10 * VIEW.dpr;
-  const room = VIEW.vh * 0.87 * VIEW.dpr - margin;
-  const scLimit = room / (Hmax + liftPx);
-  if (sc > scLimit && scLimit > 0){
-    sc = scLimit;
-    liftPx = Math.min(lift * 0.62, (VIEW.vh / (sc / VIEW.dpr)) * 0.20);
-  }
-  CAM.sc = sc;
-  let cx = (F1 && F2) ? (F1.x + F2.x) / 2 : 320;
+  const sc = camScale();
+  const visW = VIEW.vw * VIEW.dpr / sc;
+  const ease = 1 - Math.pow(0.8, frameDt * 60);
   const half = visW / 2;
-  cx = half >= VW / 2 ? VW / 2 : Math.max(half, Math.min(VW - half, cx));
-  if (!CAM.init){ CAM.x = cx; CAM.init = true; }
-  CAM.x += (cx - CAM.x) * 0.22;
+  let cx = (F1.x + F2.x) / 2;
+  cx = half >= VW / 2 ? VW / 2 : clamp(cx, half, VW - half);
+  const lift = Math.max(0, GROUND - Math.min(F1.y, F2.y)) * 0.3;
+  if (!CAM.init){ CAM.x = cx; CAM.lift = 0; CAM.init = true; }
+  CAM.x += (cx - CAM.x) * ease;
+  CAM.lift += (lift - CAM.lift) * ease;
+  CAM.sc = sc; CAM.visW = visW;
   CAM.ox = (VIEW.vx + VIEW.vw / 2) * VIEW.dpr - CAM.x * sc;
-  CAM.oy = (VIEW.vy + VIEW.vh * 0.87) * VIEW.dpr - (GROUND - liftPx) * sc;
+  CAM.oy = (VIEW.vy + VIEW.vh * 0.87) * VIEW.dpr - (GROUND - CAM.lift) * sc;
 }
 function applyCamera(c){ c.setTransform(CAM.sc, 0, 0, CAM.sc, CAM.ox, CAM.oy); }
 function applyFit(c){
@@ -1698,8 +1764,9 @@ function showSelect(turn){
   });
 }
 
-function beginMatch(){
+function launchMatch(){
   menuEl.classList.add('hide');
+  clearInput();
   makeFighters([sel[0], sel[1]]);
   startMatch();
   if (isTouch()) touchEl.classList.add('on');
@@ -1707,10 +1774,11 @@ function beginMatch(){
   resize();
   lastT = 0; acc = 0;
 }
+function beginMatch(){ audioUnlock(); G.phase = 'menu'; whenLoaded([sel[0], sel[1]], launchMatch); }
 
 function showMatchEnd(){
   const w = G.winner;
-  touchEl.classList.remove('on');
+  touchEl.classList.remove('on'); clearInput();
   menuEl.classList.remove('hide');
   const name = w ? w.ch.name : 'NOBODY';
   const sub = G.mode === 'ai'
@@ -1721,10 +1789,7 @@ function showMatchEnd(){
     '<p class="sub">' + sub + ' &nbsp; ' + F1.wins + ' &ndash; ' + F2.wins + '</p>' +
     '<div class="row"><button class="btn" id="rematch">REMATCH</button>' +
     '<button class="btn alt" id="change">CHANGE FIGHTERS</button></div>';
-  document.getElementById('rematch').onclick = () => {
-    sfx('ui'); menuEl.classList.add('hide'); makeFighters([sel[0], sel[1]]); startMatch();
-    if (isTouch()) touchEl.classList.add('on'); hud.classList.add('on'); resize(); lastT = 0; acc = 0;
-  };
+  document.getElementById('rematch').onclick = () => { sfx('ui'); launchMatch(); };
   document.getElementById('change').onclick = () => { sfx('ui'); showSelect(0); };
 }
 
@@ -1756,7 +1821,7 @@ function runSelfTest(){
 
   /* 2. start a match */
   G.mode = '2p'; sel = ['heatblast', 'fourarms'];
-  beginMatch();
+  launchMatch();
   stepN(70);
   add('match starts, intro -> fight', G.phase === 'fight', 'phase=' + G.phase);
   add('hud visible', hud.classList.contains('on'));
