@@ -702,7 +702,7 @@ function hbPose(p){
 /* ---- painted fighter: FOUR ARMS (all 8 actions) ---- */
 const FA_META = {
   idle:{frames:14,fw:182,fh:354,body_h:384,anchor:80,url:'fa_idle.png'},
-  walk:{frames:15,fw:225,fh:382,body_h:384,anchor:131,url:'fa_walk.png'},
+  walk:{frames:12,fw:203,fh:415,body_h:384,anchor:101,url:'fa_walk.png'},
   light:{frames:15,fw:236,fh:369,body_h:384,anchor:118,url:'fa_light.png'},
   heavy:{frames:15,fw:184,fh:471,body_h:384,anchor:86,url:'fa_heavy.png'},
   block:{frames:16,fw:213,fh:361,body_h:384,anchor:106,url:'fa_block.png'},
@@ -751,7 +751,7 @@ function faPose(p){
     if (!imgReady(m.url)) m = FA_META.idle;
     const im = imgFor(m.url);
     if (!im) return;
-    const H = 118;                    // heavy bruiser, taller than the others
+    const H = 112;                    // heavy bruiser, a touch taller than Heatblast
     const sc = H / m.body_h;
     const w = m.fw * sc, h = m.fh * sc;
     c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
