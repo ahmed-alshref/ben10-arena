@@ -373,6 +373,7 @@ reg({
   ]
 });
 
+
 reg({
   id:'diamondhead', name:'DIAMONDHEAD', col:'#38d6d0', col2:'#0d3b46',
   speed:1.78, jump:8.9, weight:1.35, pow:1.05,
@@ -517,6 +518,7 @@ function loadFighterSheets(id){
   if (id === 'heatblast') preloadSheets(HB_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
   if (id === 'fourarms') preloadSheets(FA_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
   if (id === 'xlr8') preloadSheets(XL_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
+  if (id === 'diamondhead') preloadSheets(DH_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
 }
 const SPR = {get ready(){ return imgReady(SPR_META.idle.url); }};
 function loadSprites(done){
@@ -639,7 +641,7 @@ function sfPose(p){
 })();
 
 /* roster: only fighters with painted frames may be picked */
-const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire' || c.id === 'heatblast' || c.id === 'fourarms' || c.id === 'xlr8');
+const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire' || c.id === 'heatblast' || c.id === 'fourarms' || c.id === 'xlr8' || c.id === 'diamondhead');
 
 /* ---- painted fighter: HEATBLAST (all 8 actions) ---- */
 const HB_META = {
@@ -812,6 +814,65 @@ function xlPose(p){
     const im = imgFor(m.url);
     if (!im) return;
     const H = 100;                    // lean speedster, slightly shorter than BEN
+    const sc = H / m.body_h;
+    const w = m.fw * sc, h = m.fh * sc;
+    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+  };
+})();
+
+/* ---- painted fighter: DIAMONDHEAD (all 8 actions) ---- */
+const DH_META = {
+  idle:{frames:13,fw:182,fh:375,body_h:384,anchor:78,url:'dh_idle.png'},
+  walk:{frames:14,fw:188,fh:356,body_h:384,anchor:104,url:'dh_walk.png'},
+  light:{frames:14,fw:215,fh:376,body_h:384,anchor:119,url:'dh_light.png'},
+  heavy:{frames:13,fw:284,fh:418,body_h:384,anchor:139,url:'dh_heavy.png'},
+  block:{frames:12,fw:213,fh:391,body_h:384,anchor:92,url:'dh_block.png'},
+  hit:{frames:13,fw:208,fh:378,body_h:384,anchor:113,url:'dh_hit.png'},
+  jump:{frames:14,fw:198,fh:341,body_h:384,anchor:97,url:'dh_jump.png'},
+  ko:{frames:13,fw:231,fh:375,body_h:384,anchor:121,url:'dh_ko.png'}
+};
+const DHH = {get ready(){ return imgReady(DH_META.idle.url); }};
+function dhPose(p){
+  const st = p.st, t = p.stTime || 0, m = p.move;
+  const N = (k) => DH_META[k].frames;
+  if (st === 'ko') return ['ko', Math.min(N('ko') - 1, Math.floor((p.koT || t) / 7))];
+  if (st === 'hit') return ['hit', Math.min(N('hit') - 1, Math.floor(t / 2))];
+  if (st === 'block') return ['block', Math.min(N('block') - 1, Math.floor(t / 3))];
+  if (st === 'crouch') return ['block', 0];
+  if (st === 'jump'){
+    const v = p.vy || 0;
+    if (v < -6) return ['jump', 2];
+    if (v < -2) return ['jump', 5];
+    if (v < 2) return ['jump', 8];
+    if (v < 6) return ['jump', 11];
+    return ['jump', 13];
+  }
+  if (st === 'attack'){
+    const su = Math.max(1, (m && m.startup) || 4), ac = Math.max(1, (m && m.active) || 4),
+          rc = Math.max(1, (m && m.recovery) || 9);
+    const act = (m && m.heavy) || (m && m.special) ? 'heavy' : 'light';
+    const last = N(act) - 1, wind = 5, hitEnd = 9;
+    let f;
+    if (t < su) f = Math.round(t / su * wind);
+    else if (t < su + ac) f = wind + 1 + Math.min(hitEnd - wind - 1, Math.floor((t - su) / ac * (hitEnd - wind)));
+    else f = hitEnd + 1 + Math.min(last - hitEnd - 1, Math.floor((t - su - ac) / rc * (last - hitEnd)));
+    return [act, Math.max(0, Math.min(last, f))];
+  }
+  if (st === 'walk') return ['walk', Math.floor((p.anim || 0) / 3) % N('walk')];
+  return ['idle', Math.floor((p.anim || 0) / 4) % N('idle')];
+}
+(function(){
+  const xl = CHARS.find(c => c.id === 'diamondhead');
+  if (!xl) return;
+  xl.spriteKO = true;
+  xl.draw = function(c, p){
+    if (!DHH.ready) return;
+    let [act, fi] = dhPose(p), m = DH_META[act];
+    if (!m) return;
+    if (!imgReady(m.url)) m = DH_META.idle;
+    const im = imgFor(m.url);
+    if (!im) return;
+    const H = 110;                    // tall crystal bruiser
     const sc = H / m.body_h;
     const w = m.fw * sc, h = m.fh * sc;
     c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
@@ -1327,7 +1388,7 @@ const nEls = [document.getElementById('n1'), document.getElementById('n2')];
 const pEls = [document.getElementById('p1p'), document.getElementById('p2p')];
 const porEls = [document.getElementById('por1'), document.getElementById('por2')];
 const porBoxes = [document.getElementById('porb1'), document.getElementById('porb2')];
-const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png', fourarms:'por_fourarms.png', xlr8:'por_xlr8.png' };
+const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png', fourarms:'por_fourarms.png', xlr8:'por_xlr8.png', diamondhead:'por_diamondhead.png' };
 const clockEl = document.getElementById('clock');
 function syncHUD(){
   if (!F1 || !F2) return;
@@ -1509,7 +1570,7 @@ function frame(ts){
 
 /* ---------- camera ---------- */
 const CAM = {x:320, sc:1, ox:0, oy:0, init:false, visW:300};
-const HGT = {ben:96, heatblast:106, swampfire:112, fourarms:112, xlr8:100};
+const HGT = {ben:96, heatblast:106, swampfire:112, fourarms:112, xlr8:100, diamondhead:110};
 function camVisW(){
   const base = VIEW.portrait ? 200 : 296;
   if (!F1 || !F2) return base;
