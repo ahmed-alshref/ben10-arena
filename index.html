@@ -13,6 +13,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05070d;font-family:"T
 canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #hud{position:absolute;pointer-events:none;opacity:0;transition:opacity .2s;overflow:hidden}
 #hud.on{opacity:1}
+#rot{position:absolute;left:50%;transform:translateX(-50%);top:6px;display:none;align-items:center;gap:6px;
+  padding:5px 12px;border-radius:20px;background:rgba(4,10,18,.86);border:1px solid rgba(127,227,161,.55);
+  color:#cfe9ff;font-size:clamp(11px,3.2vw,14px);letter-spacing:.3px;pointer-events:none;z-index:30;white-space:nowrap}
+#rot.on{display:flex}
+#rot b{color:#7fe3a1;font-size:1.15em}
 .bars{position:absolute;top:0;left:0;right:0;display:flex;gap:6px;padding:5px 6px;align-items:flex-start}
 .side{flex:1;min-width:0}
 .side.r{display:flex;flex-direction:column;align-items:flex-end}
@@ -84,6 +89,7 @@ h1 span{color:#ffd447;text-shadow:0 0 18px #ffb300,0 3px 0 #a60}
 <body>
 <div id="wrap">
   <canvas id="cv"></canvas>
+  <div id="rot"><b>&#8635;</b> Turn your phone sideways for the full arena</div>
   <div id="hud">
     <div class="bars">
       <div class="side">
@@ -153,7 +159,13 @@ function layout(){
   touchEl.style.setProperty('--bs', bs + 'px');
   renderMenuArt();
 }
-function resize(){ layout(); }
+function resize(){ layout(); updRot(); }
+function updRot(){
+  const el = document.getElementById('rot');
+  if (!el) return;
+  const portrait = window.innerHeight > window.innerWidth;
+  el.classList.toggle('on', portrait && isTouch());
+}
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 
@@ -236,6 +248,10 @@ function seg(c, x1,y1,x2,y2,w,col){
   c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke();
 }
 function circle(c,x,y,r,col){ c.fillStyle = col; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); }
+
+updRot();
+
+setInterval(updRot, 500);
 
 /* ---------- fighters: art ---------- */
 const CHARS = [];
