@@ -1509,24 +1509,40 @@ function frame(ts){
 
 /* ---------- camera ---------- */
 const CAM = {x:320, sc:1, ox:0, oy:0, init:false, visW:300};
+const HGT = {ben:96, heatblast:106, swampfire:112, fourarms:112, xlr8:100};
 function camVisW(){
   const base = VIEW.portrait ? 200 : 296;
   if (!F1 || !F2) return base;
   const span = Math.abs(F1.x - F2.x) + (VIEW.portrait ? 118 : 158);
   return Math.max(base, Math.min(640, span));
 }
+function fighterTopH(f){
+  if (!f || !f.ch) return 0;
+  const H = HGT[f.ch.id];
+  return H || 112;
+}
 function updateCamera(){
   const visW = camVisW();
   CAM.visW = visW;
-  const sc = (VIEW.vw / visW) * VIEW.dpr;
+  let sc = (VIEW.vw / visW) * VIEW.dpr;
+  const lift = (F1 && F2) ? Math.max(0, GROUND - Math.min(F1.y, F2.y)) : 0;
+  let liftPx = Math.min(lift * 0.62, (VIEW.vh / sc) * 0.20);
+  // head-room clamp: at the closest zoom the tallest fighter, lifted by a jump,
+  // must still clear the top edge. Never let a head touch the frame.
+  const Hmax = Math.max(fighterTopH(F1), fighterTopH(F2), 112);
+  const margin = 10 * VIEW.dpr;
+  const room = VIEW.vh * 0.87 * VIEW.dpr - margin;
+  const scLimit = room / (Hmax + liftPx);
+  if (sc > scLimit && scLimit > 0){
+    sc = scLimit;
+    liftPx = Math.min(lift * 0.62, (VIEW.vh / (sc / VIEW.dpr)) * 0.20);
+  }
   CAM.sc = sc;
   let cx = (F1 && F2) ? (F1.x + F2.x) / 2 : 320;
   const half = visW / 2;
   cx = half >= VW / 2 ? VW / 2 : Math.max(half, Math.min(VW - half, cx));
   if (!CAM.init){ CAM.x = cx; CAM.init = true; }
   CAM.x += (cx - CAM.x) * 0.22;
-  const lift = (F1 && F2) ? Math.max(0, GROUND - Math.min(F1.y, F2.y)) : 0;
-  const liftPx = Math.min(lift * 0.62, (VIEW.vh / sc) * 0.20);
   CAM.ox = (VIEW.vx + VIEW.vw / 2) * VIEW.dpr - CAM.x * sc;
   CAM.oy = (VIEW.vy + VIEW.vh * 0.87) * VIEW.dpr - (GROUND - liftPx) * sc;
 }
