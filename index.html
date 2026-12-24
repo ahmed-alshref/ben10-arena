@@ -27,8 +27,21 @@ canvas#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-a
 .pips{display:flex;gap:4px;margin-top:3px}
 .pip{width:clamp(6px,1.6vw,10px);height:clamp(6px,1.6vw,10px);border-radius:50%;border:1.5px solid #9fb4c8;background:transparent}
 .pip.win{background:#ffd447;border-color:#ffd447;box-shadow:0 0 6px #ffd447}
-#clock{width:clamp(40px,11vw,64px);text-align:center;font-size:clamp(14px,4.2vw,24px);font-weight:bold;color:#fff;
-  text-shadow:0 0 10px #7fe3a1,0 2px 6px #000;background:rgba(8,14,22,.8);border:2px solid #3d5a72;border-radius:6px;padding:1px 0}
+.plate{display:flex;align-items:center;gap:clamp(4px,1vw,7px);min-width:0}
+.side.r .plate{flex-direction:row-reverse}
+.por{flex:0 0 auto;width:clamp(24px,7vw,42px);height:clamp(31px,8.8vw,54px);border-radius:4px;overflow:hidden;
+  border:2px solid #7fe3a1;background:radial-gradient(circle at 50% 25%,#16304a,#080d16);
+  box-shadow:0 0 8px rgba(0,255,150,.3)}
+.side.r .por{border-color:#ff7f7f;box-shadow:0 0 8px rgba(255,80,80,.3)}
+.por img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+.por.none{display:none}
+.stack{flex:1;min-width:0}
+.nm{background:rgba(6,12,20,.72);border-left:3px solid #7fe3a1;border-radius:3px;padding:1px 6px}
+.side.r .nm{border-left:0;border-right:3px solid #ff7f7f;text-align:right}
+#clockbox{flex:0 0 auto;display:flex;flex-direction:column;align-items:center}
+#clock{width:clamp(50px,13vw,76px);text-align:center;font-size:clamp(18px,5.4vw,30px);font-weight:bold;color:#fff;
+  line-height:1.15;text-shadow:0 0 10px #7fe3a1,0 2px 6px #000;background:rgba(6,12,20,.86);
+  border:2px solid #7fe3a1;border-radius:8px;padding:1px 0;box-shadow:0 0 10px rgba(0,255,150,.25)}
 #met{display:flex;flex-direction:column;gap:2px;width:clamp(36px,9vw,58px);margin-top:4px}
 .meter{height:clamp(4px,1.1vw,7px);background:#141b26;border:1px solid #6d8aa3;border-radius:2px;overflow:hidden}
 .meter i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#3fe0ff,#9b6bff);transition:width .1s linear}
@@ -74,16 +87,26 @@ h1 span{color:#ffd447;text-shadow:0 0 18px #ffb300,0 3px 0 #a60}
   <div id="hud">
     <div class="bars">
       <div class="side">
-        <div class="nm" id="n1">FIGHTER</div>
-        <div class="hp"><i id="hp1"></i></div>
-        <div class="pips" id="p1p"></div>
+        <div class="plate">
+          <div class="por" id="porb1"><img id="por1" alt=""></div>
+          <div class="stack">
+            <div class="nm" id="n1">FIGHTER</div>
+            <div class="hp"><i id="hp1"></i></div>
+            <div class="pips" id="p1p"></div>
+          </div>
+        </div>
         <div id="met"><div class="meter"><i id="m1"></i></div></div>
       </div>
-      <div id="clock">99</div>
+      <div id="clockbox"><div id="clock">99</div></div>
       <div class="side r">
-        <div class="nm" id="n2">FIGHTER</div>
-        <div class="hp"><i id="hp2"></i></div>
-        <div class="pips" id="p2p"></div>
+        <div class="plate">
+          <div class="por" id="porb2"><img id="por2" alt=""></div>
+          <div class="stack">
+            <div class="nm" id="n2">FIGHTER</div>
+            <div class="hp"><i id="hp2"></i></div>
+            <div class="pips" id="p2p"></div>
+          </div>
+        </div>
         <div id="met" class="r"><div class="meter"><i id="m2"></i></div></div>
       </div>
     </div>
@@ -528,6 +551,58 @@ reg({
     c.drawImage(im, fi * m.fw, m.y, m.fw, m.fh, -m.anchor * sc, -h, w, h);
   }
 });
+
+/* ---- painted fighter: SWAMPFIRE (idle/walk/light/heavy) ---- */
+const SF_META = {
+  idle:{frames:14,fw:156,fh:450,body_h:384,anchor:67,y:0},
+  walk:{frames:16,fw:177,fh:431,body_h:384,anchor:93,y:450},
+  light:{frames:16,fw:172,fh:403,body_h:384,anchor:67,y:881},
+  heavy:{frames:16,fw:192,fh:385,body_h:384,anchor:109,y:1284}
+};
+const SFH = {img:null, ready:false};
+(function(){
+  const im = new Image();
+  im.onload = () => { SFH.img = im; SFH.ready = true; };
+  im.src = 'sf_atlas.png';
+})();
+function sfPose(p){
+  const st = p.st, t = p.stTime || 0, m = p.move;
+  const N = (k) => SF_META[k].frames;
+  if (st === 'ko') return ['idle', 0];
+  if (st === 'hit') return ['idle', Math.min(N('idle') - 1, 1 + Math.floor(t / 3))];
+  if (st === 'block' || st === 'crouch') return ['idle', 0];
+  if (st === 'jump') return ['idle', Math.min(2, Math.floor((p.anim || 0) / 8))];
+  if (st === 'attack'){
+    const su = Math.max(1, (m && m.startup) || 4), ac = Math.max(1, (m && m.active) || 4),
+          rc = Math.max(1, (m && m.recovery) || 9);
+    const act = (m && m.heavy) || (m && m.special) ? 'heavy' : 'light';
+    const last = N(act) - 1, wind = 5, hitEnd = 10;
+    let f;
+    if (t < su) f = Math.round(t / su * wind);
+    else if (t < su + ac) f = wind + 1 + Math.min(hitEnd - wind - 1, Math.floor((t - su) / ac * (hitEnd - wind)));
+    else f = hitEnd + 1 + Math.min(last - hitEnd - 1, Math.floor((t - su - ac) / rc * (last - hitEnd)));
+    return [act, Math.max(0, Math.min(last, f))];
+  }
+  if (st === 'walk') return ['walk', Math.floor((p.anim || 0) / 4) % N('walk')];
+  return ['idle', Math.floor((p.anim || 0) / 5) % N('idle')];
+}
+(function(){
+  const sf = CHARS.find(c => c.id === 'swampfire');
+  if (!sf) return;
+  sf.spriteKO = true;
+  sf.draw = function(c, p){
+    if (!SFH.ready) return;
+    const [act, fi] = sfPose(p), m = SF_META[act], im = SFH.img;
+    if (!im || !m) return;
+    const H = 112;                     // taller than BEN's 96 units
+    const sc = H / m.body_h;
+    const w = m.fw * sc, h = m.fh * sc;
+    c.drawImage(im, fi * m.fw, m.y, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+  };
+})();
+
+/* roster: only fighters with painted frames may be picked */
+const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire');
 
 /* ---------- combat engine ---------- */
 const H_STAND = 96, H_CROUCH = 62, HB_W = 34;
@@ -1035,6 +1110,9 @@ const hpEls = [document.getElementById('hp1'), document.getElementById('hp2')];
 const mEls = [document.getElementById('m1'), document.getElementById('m2')];
 const nEls = [document.getElementById('n1'), document.getElementById('n2')];
 const pEls = [document.getElementById('p1p'), document.getElementById('p2p')];
+const porEls = [document.getElementById('por1'), document.getElementById('por2')];
+const porBoxes = [document.getElementById('porb1'), document.getElementById('porb2')];
+const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png' };
 const clockEl = document.getElementById('clock');
 function syncHUD(){
   if (!F1 || !F2) return;
@@ -1042,6 +1120,9 @@ function syncHUD(){
     hpEls[i].style.transform = 'scaleX(' + Math.max(0, f.hp / f.hpMax) + ')';
     mEls[i].style.width = clamp(f.meter,0,100) + '%';
     nEls[i].textContent = f.ch.name;
+    const psrc = POR[f.ch.id];
+    if (psrc){ if (porEls[i].getAttribute('src') !== psrc) porEls[i].setAttribute('src', psrc); porBoxes[i].classList.remove('none'); }
+    else porBoxes[i].classList.add('none');
     let html = '';
     for (let r=0;r<2;r++) html += '<div class="pip' + (f.wins > r ? ' win' : '') + '"></div>';
     pEls[i].innerHTML = html;
@@ -1052,7 +1133,24 @@ function syncHUD(){
 /* ---------- stage ---------- */
 const stars = [];
 for (let i=0;i<70;i++) stars.push({x:Math.random()*VW, y:Math.random()*190, r:Math.random()*1.3+.4, a:Math.random()});
+const STG = {img:null, ready:false};
+(function(){
+  const im = new Image();
+  im.onload = () => { STG.img = im; STG.ready = true; };
+  im.src = 'stage.png';
+})();
 function drawStage(c){
+  if (STG.ready){
+    const im = STG.img;
+    const sc = Math.max(VW / im.width, VH / im.height);
+    const w = im.width * sc, h = im.height * sc;
+    c.drawImage(im, (VW - w) / 2, VH - h, w, h);
+    // gentle grade so the HUD and the fighters read against the neon
+    const g = c.createLinearGradient(0,0,0,VH);
+    g.addColorStop(0,'rgba(3,6,16,.42)'); g.addColorStop(.5,'rgba(3,6,16,.06)'); g.addColorStop(1,'rgba(2,4,12,.30)');
+    c.fillStyle = g; c.fillRect(0,0,VW,VH);
+    return;
+  }
   const sky = c.createLinearGradient(0,0,0,GROUND);
   sky.addColorStop(0,'#060b18'); sky.addColorStop(.45,'#0d2033'); sky.addColorStop(.8,'#1b3a3a'); sky.addColorStop(1,'#20301f');
   c.fillStyle = sky; c.fillRect(0,0,VW,GROUND+2);
@@ -1236,7 +1334,7 @@ function drawPortrait(cnv, ch, pose){
   c.restore();
 }
 function cardsHTML(){
-  return CHARS.map(ch => '<div class="card" data-id="' + ch.id + '"><canvas width="110" height="110"></canvas><b>' + ch.name + '</b></div>').join('');
+  return ROSTER.map(ch => '<div class="card" data-id="' + ch.id + '"><canvas width="110" height="110"></canvas><b>' + ch.name + '</b></div>').join('');
 }
 function paintCards(){
   document.querySelectorAll('#menu .card').forEach(card => {
@@ -1253,7 +1351,7 @@ function showTitle(){
   menuEl.classList.remove('hide');
   menuEl.innerHTML =
     '<h1>BEN 10<br><span>OMNITRIX BRAWL</span></h1>' +
-    '<p class="sub">Six aliens and Ben. Three rounds. No mercy.</p>' +
+    '<p class="sub">Painted fighters only. Three rounds. No mercy.</p>' +
     '<div class="row" id="diffRow">' +
       DIFF.map((d,i) => '<button class="btn alt' + (G.diff===i?' gold':'') + '" data-d="' + i + '">' + d.name + '</button>').join('') +
     '</div>' +
@@ -1287,7 +1385,7 @@ function showSelect(turn){
       sfx('ui');
       sel[turn] = card.dataset.id;
       if (G.mode === 'ai' && turn === 0){
-        const pool = CHARS.filter(c => c.id !== sel[0]);
+        const pool = ROSTER.filter(c => c.id !== sel[0]);
         sel[1] = pool[Math.floor(Math.random()*pool.length)].id;
         beginMatch();
       } else if (turn === 0){
