@@ -1318,9 +1318,9 @@ function frame(ts){
 /* ---------- camera ---------- */
 const CAM = {x:320, sc:1, ox:0, oy:0, init:false, visW:300};
 function camVisW(){
-  const base = VIEW.portrait ? 210 : 300;
+  const base = VIEW.portrait ? 200 : 296;
   if (!F1 || !F2) return base;
-  const span = Math.abs(F1.x - F2.x) + 132;
+  const span = Math.abs(F1.x - F2.x) + (VIEW.portrait ? 118 : 158);
   return Math.max(base, Math.min(640, span));
 }
 function updateCamera(){
