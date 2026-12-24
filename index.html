@@ -163,11 +163,13 @@ function resize(){ layout(); updRot(); }
 function updRot(){
   const el = document.getElementById('rot');
   if (!el) return;
+  const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   const portrait = window.innerHeight > window.innerWidth;
-  el.classList.toggle('on', portrait && isTouch());
+  el.classList.toggle('on', portrait && touch);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+window.addEventListener('load', () => { updRot(); setInterval(updRot, 500); });
 
 /* ---------- input ---------- */
 const K = {};
@@ -249,9 +251,6 @@ function seg(c, x1,y1,x2,y2,w,col){
 }
 function circle(c,x,y,r,col){ c.fillStyle = col; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); }
 
-updRot();
-
-setInterval(updRot, 500);
 
 /* ---------- fighters: art ---------- */
 const CHARS = [];
