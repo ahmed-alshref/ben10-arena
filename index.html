@@ -515,6 +515,7 @@ function loadFighterSheets(id){
   if (id === 'ben') preloadSheets(SPR_META, ['light','heavy','block','hit','jump','ko']);
   if (id === 'swampfire') preloadSheets(SF_META, ['light','heavy','block','hit','jump','ko']);
   if (id === 'heatblast') preloadSheets(HB_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
+  if (id === 'fourarms') preloadSheets(FA_META, ['idle','walk','light','heavy','block','hit','jump','ko']);
 }
 const SPR = {get ready(){ return imgReady(SPR_META.idle.url); }};
 function loadSprites(done){
@@ -637,7 +638,7 @@ function sfPose(p){
 })();
 
 /* roster: only fighters with painted frames may be picked */
-const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire' || c.id === 'heatblast');
+const ROSTER = CHARS.filter(c => c.id === 'ben' || c.id === 'swampfire' || c.id === 'heatblast' || c.id === 'fourarms');
 
 /* ---- painted fighter: HEATBLAST (all 8 actions) ---- */
 const HB_META = {
@@ -692,6 +693,65 @@ function hbPose(p){
     const im = imgFor(m.url);
     if (!im) return;
     const H = 106;                     // between BEN 96 and SWAMPFIRE 112
+    const sc = H / m.body_h;
+    const w = m.fw * sc, h = m.fh * sc;
+    c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
+  };
+})();
+
+/* ---- painted fighter: FOUR ARMS (all 8 actions) ---- */
+const FA_META = {
+  idle:{frames:14,fw:182,fh:354,body_h:384,anchor:80,url:'fa_idle.png'},
+  walk:{frames:15,fw:225,fh:382,body_h:384,anchor:131,url:'fa_walk.png'},
+  light:{frames:15,fw:236,fh:369,body_h:384,anchor:118,url:'fa_light.png'},
+  heavy:{frames:15,fw:184,fh:471,body_h:384,anchor:86,url:'fa_heavy.png'},
+  block:{frames:16,fw:213,fh:361,body_h:384,anchor:106,url:'fa_block.png'},
+  hit:{frames:15,fw:191,fh:378,body_h:384,anchor:98,url:'fa_hit.png'},
+  jump:{frames:15,fw:194,fh:340,body_h:384,anchor:92,url:'fa_jump.png'},
+  ko:{frames:14,fw:215,fh:320,body_h:384,anchor:110,url:'fa_ko.png'}
+};
+const FAH = {get ready(){ return imgReady(FA_META.idle.url); }};
+function faPose(p){
+  const st = p.st, t = p.stTime || 0, m = p.move;
+  const N = (k) => FA_META[k].frames;
+  if (st === 'ko') return ['ko', Math.min(N('ko') - 1, Math.floor((p.koT || t) / 7))];
+  if (st === 'hit') return ['hit', Math.min(N('hit') - 1, Math.floor(t / 2))];
+  if (st === 'block') return ['block', Math.min(N('block') - 1, Math.floor(t / 3))];
+  if (st === 'crouch') return ['block', 0];
+  if (st === 'jump'){
+    const v = p.vy || 0;
+    if (v < -6) return ['jump', 2];
+    if (v < -2) return ['jump', 5];
+    if (v < 2) return ['jump', 8];
+    if (v < 6) return ['jump', 11];
+    return ['jump', 13];
+  }
+  if (st === 'attack'){
+    const su = Math.max(1, (m && m.startup) || 4), ac = Math.max(1, (m && m.active) || 4),
+          rc = Math.max(1, (m && m.recovery) || 9);
+    const act = (m && m.heavy) || (m && m.special) ? 'heavy' : 'light';
+    const last = N(act) - 1, wind = 5, hitEnd = 9;
+    let f;
+    if (t < su) f = Math.round(t / su * wind);
+    else if (t < su + ac) f = wind + 1 + Math.min(hitEnd - wind - 1, Math.floor((t - su) / ac * (hitEnd - wind)));
+    else f = hitEnd + 1 + Math.min(last - hitEnd - 1, Math.floor((t - su - ac) / rc * (last - hitEnd)));
+    return [act, Math.max(0, Math.min(last, f))];
+  }
+  if (st === 'walk') return ['walk', Math.floor((p.anim || 0) / 4) % N('walk')];
+  return ['idle', Math.floor((p.anim || 0) / 5) % N('idle')];
+}
+(function(){
+  const fa = CHARS.find(c => c.id === 'fourarms' || c.id === 'four_arms' || c.id === 'fourarms');
+  if (!fa) return;
+  fa.spriteKO = true;
+  fa.draw = function(c, p){
+    if (!FAH.ready) return;
+    let [act, fi] = faPose(p), m = FA_META[act];
+    if (!m) return;
+    if (!imgReady(m.url)) m = FA_META.idle;
+    const im = imgFor(m.url);
+    if (!im) return;
+    const H = 118;                    // heavy bruiser, taller than the others
     const sc = H / m.body_h;
     const w = m.fw * sc, h = m.fh * sc;
     c.drawImage(im, fi * m.fw, 0, m.fw, m.fh, -m.anchor * sc, -h, w, h);
@@ -1207,7 +1267,7 @@ const nEls = [document.getElementById('n1'), document.getElementById('n2')];
 const pEls = [document.getElementById('p1p'), document.getElementById('p2p')];
 const porEls = [document.getElementById('por1'), document.getElementById('por2')];
 const porBoxes = [document.getElementById('porb1'), document.getElementById('porb2')];
-const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png' };
+const POR = { ben:'por_ben.png', swampfire:'por_swampfire.png', heatblast:'por_heatblast.png', fourarms:'por_fourarms.png' };
 const clockEl = document.getElementById('clock');
 function syncHUD(){
   if (!F1 || !F2) return;
